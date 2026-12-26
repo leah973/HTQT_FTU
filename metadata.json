@@ -1,0 +1,6 @@
+{
+  "name": "Số hóa Phòng Hợp tác Quốc tế FTU",
+  "description": "Hệ thống demo quản lý đối tác, thỏa thuận MOU/MOA, trao đổi sinh viên, công nhận điểm, đoàn công tác, hộ chiếu công vụ và các hoạt động quốc tế dựa trên ERD v5 (42 bảng chuẩn SQL TINE313 v5).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

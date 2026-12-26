@@ -1,0 +1,272 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'lhale973@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isAllowedRole(role) {
+      return role is string
+        && role.size() >= 1
+        && role.size() <= 64
+        && role in [
+          'Quản trị hệ thống',
+          'Lãnh đạo Phòng',
+          'Chuyên viên HTQT',
+          'Đầu mối đơn vị',
+          'Cán bộ, giảng viên',
+          'Sinh viên'
+        ];
+    }
+
+    // Allowlist: 42 bảng chuẩn SQL TINE313 v5 + audit_log (43 docs)
+    function isAllowedTable(tableName) {
+      return tableName is string
+        && tableName.size() >= 1
+        && tableName.size() <= 40
+        && tableName in [
+          'core_unit',
+          'core_person',
+          'core_term',
+          'core_identifier',
+          'fact_request',
+          'core_approval',
+          'ug_course',
+          'ug_course_equivalence',
+          'ug_transfer_request',
+          'ug_transfer_item',
+          'ia_partner',
+          'ia_agreement',
+          'ia_project',
+          'ia_project_partner',
+          'ia_project_milestone',
+          'ia_exchange_program',
+          'ia_outbound_app',
+          'ia_outbound_preference',
+          'ia_learning_agreement',
+          'ia_outbound_change_req',
+          'ia_transcript_verify',
+          'ia_inbound_app',
+          'ia_grade_scale',
+          'ia_inbound_enrollment',
+          'ia_special_program',
+          'ia_special_app',
+          'ia_delegation',
+          'ia_delegation_member',
+          'ia_conference',
+          'ia_conference_guest',
+          'ia_interpretation_task',
+          'ia_conference_report',
+          'ia_request_status',
+          'ia_report_log',
+          'ia_report_log_item',
+          'ia_agreement_unit',
+          'ia_project_member',
+          'ia_inbound_document',
+          'ia_scholarship',
+          'ia_scholarship_award',
+          'ia_official_passport',
+          'ia_passport_loan',
+          'audit_log'
+        ];
+    }
+
+    // Allowlist: 26 bảng v1 cũ (chỉ dùng cho quyền dọn dẹp khi owner nâng cấp 1 -> 2)
+    function isLegacyV1Table(tableName) {
+      return tableName is string
+        && tableName.size() >= 1
+        && tableName.size() <= 40
+        && tableName in [
+          'DonVi',
+          'CanBo',
+          'SinhVien',
+          'TaiKhoan',
+          'DoiTac',
+          'ThoaThuan',
+          'ThoaThuan_DonVi',
+          'ChuongTrinh',
+          'HoSoDangKy',
+          'HocPhan',
+          'HocPhanTuongDuong',
+          'CongNhanDiem',
+          'HocBong',
+          'NhanHocBong',
+          'SinhVienQuocTe',
+          'DoanCongTac',
+          'DoanCongTac_CanBo',
+          'HoChieuCongVu',
+          'MuonHoChieu',
+          'DuAn',
+          'DuAn_ThanhVien',
+          'DuAn_DoiTac',
+          'HoiThao',
+          'HoiThao_DoiTac',
+          'YeuCauDichThuat',
+          'NhatKy'
+        ];
+    }
+
+    // ---- Validation Blueprints (No existing() / diff() inside helpers) ----
+    function isValidUserWorkspace(data, userId) {
+      return data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && isAllowedRole(data.activeRole)
+        && data.schemaVersion is int
+        && data.schemaVersion == 2
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTableDoc(data, userId, tableId) {
+      return data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && isAllowedTable(data.tableName)
+        && data.tableName == tableId
+        && data.rows is list
+        && data.rows.size() <= 500
+        && (data.rows.size() == 0 || data.rows[0] is map)
+        && data.rowCount is int
+        && data.rowCount == data.rows.size()
+        && data.rowCount >= 0
+        && data.rowCount <= 500
+        && data.schemaVersion is int
+        && data.schemaVersion == 2
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Connectivity check doc ----
+    match /test/connection {
+      allow get: if isVerified();
+      allow list, create, update, delete: if false;
+    }
+
+    // ---- Admin marker (console/server managed only) ----
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // ---- User Workspaces (/users/{userId}) ----
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isVerified() && isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && incoming().keys().hasAll(['ownerId', 'activeRole', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'activeRole', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeRole', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId)
+            && existing().schemaVersion == 1
+            && incoming().schemaVersion == 2
+            && incoming().diff(existing()).affectedKeys().hasOnly(['schemaVersion', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isAdmin();
+
+      // ---- Subcollection: 42 ERD v5 Tables + audit_log (/users/{userId}/tables/{tableId}) ----
+      match /tables/{tableId} {
+        allow get: if isVerified()
+          && isValidId(userId)
+          && isValidId(tableId)
+          && (request.auth.uid == userId || isAdmin());
+
+        allow list: if isVerified()
+          && resource.data.ownerId == userId
+          && resource.data.schemaVersion == 2
+          && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(tableId)
+          && incoming().keys().hasAll(['ownerId', 'tableName', 'rows', 'rowCount', 'schemaVersion', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'tableName', 'rows', 'rowCount', 'schemaVersion', 'updatedAt'])
+          && isValidTableDoc(incoming(), userId, tableId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.ownerId == userId
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.schemaVersion == 2;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(tableId)
+          && isValidTableDoc(incoming(), userId, tableId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().tableName == existing().tableName
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId)
+              && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'rowCount', 'schemaVersion', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(tableId)
+          && (isAdmin() || (isOwner(userId) && isLegacyV1Table(tableId)));
+      }
+    }
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Hồ sơ không gian làm việc FTU HTPTQT (chuẩn ERD v5, 42 bảng + audit_log) của từng tài khoản đã xác thực.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID của chủ sở hữu workspace."
+        },
+        "activeRole": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "enum": [
+            "Quản trị hệ thống",
+            "Lãnh đạo Phòng",
+            "Chuyên viên HTQT",
+            "Đầu mối đơn vị",
+            "Cán bộ, giảng viên",
+            "Sinh viên"
+          ],
+          "description": "Vai trò demo đang chọn trong không gian làm việc."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Phiên bản cấu trúc dữ liệu (hiện tại: 2 — đồng bộ SQL TINE313 v5)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm khởi tạo workspace (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm cập nhật gần nhất (server timestamp)."
+        }
+      },
+      "required": ["ownerId", "activeRole", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "TableDocument": {
+      "title": "TableDocument",
+      "description": "Tài liệu lưu trữ toàn bộ bản ghi của một trong 42 bảng ERD TINE313 v5 hoặc audit_log trong workspace của người dùng.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID khớp với parent /users/{userId}."
+        },
+        "tableName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "enum": [
+            "core_unit",
+            "core_person",
+            "core_term",
+            "core_identifier",
+            "fact_request",
+            "core_approval",
+            "ug_course",
+            "ug_course_equivalence",
+            "ug_transfer_request",
+            "ug_transfer_item",
+            "ia_partner",
+            "ia_agreement",
+            "ia_project",
+            "ia_project_partner",
+            "ia_project_milestone",
+            "ia_exchange_program",
+            "ia_outbound_app",
+            "ia_outbound_preference",
+            "ia_learning_agreement",
+            "ia_outbound_change_req",
+            "ia_transcript_verify",
+            "ia_inbound_app",
+            "ia_grade_scale",
+            "ia_inbound_enrollment",
+            "ia_special_program",
+            "ia_special_app",
+            "ia_delegation",
+            "ia_delegation_member",
+            "ia_conference",
+            "ia_conference_guest",
+            "ia_interpretation_task",
+            "ia_conference_report",
+            "ia_request_status",
+            "ia_report_log",
+            "ia_report_log_item",
+            "ia_agreement_unit",
+            "ia_project_member",
+            "ia_inbound_document",
+            "ia_scholarship",
+            "ia_scholarship_award",
+            "ia_official_passport",
+            "ia_passport_loan",
+            "audit_log"
+          ],
+          "description": "Tên bảng hợp lệ trong bộ SQL TINE313 v5 hoặc audit_log."
+        },
+        "rows": {
+          "type": "array",
+          "description": "Danh sách bản ghi của bảng (tối đa 500 phần tử object mỗi tài liệu)."
+        },
+        "rowCount": {
+          "type": "integer",
+          "description": "Số lượng bản ghi hiện tại, luôn bằng rows.length."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Phiên bản schema tài liệu bảng (2)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm cập nhật bảng gần nhất (server timestamp)."
+        }
+      },
+      "required": ["ownerId", "tableName", "rows", "rowCount", "schemaVersion", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Đánh dấu tài khoản quản trị hệ thống (chỉ được quản lý phía server/console).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Không gian làm việc FTU HTPTQT (schemaVersion 2) thuộc sở hữu riêng của người dùng đã xác thực Google."
+    },
+    "/users/{userId}/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/TableDocument" },
+      "description": "Subcollection chứa 43 tài liệu bảng chuẩn hóa (42 bảng ERD TINE313 v5 + audit_log) tối ưu theo diff writeBatch."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Danh sách UID quản trị viên chỉ đọc cho tự kiểm tra quyền."
+    }
+  }
+}
